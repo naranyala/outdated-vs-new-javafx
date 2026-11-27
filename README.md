@@ -167,6 +167,34 @@ Java code should own behavior and state transitions. JavaFX CSS should own visua
 
 FXML is not inherently more modern, and it does not replace application architecture. Keep controllers focused; avoid putting persistence and substantial business logic in FXML controllers. When using FXML in a named module, controller packages may need to be opened to `javafx.fxml` for reflection.
 
+A minimal FXML view and controller can look like this (the controller method handles UI intent, not business persistence):
+
+```xml
+<!-- src/main/resources/com/example/app/main-view.fxml -->
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.layout.VBox?>
+<VBox xmlns:fx="http://javafx.com/fxml"
+      fx:controller="com.example.app.ui.MainController" spacing="12">
+    <Label text="Welcome" />
+    <Button text="Continue" onAction="#continueAction" />
+</VBox>
+```
+
+```java
+package com.example.app.ui;
+
+import javafx.fxml.FXML;
+
+public class MainController {
+    @FXML
+    private void continueAction() {
+        // Delegate to an application service or view model as needed.
+    }
+}
+```
+
 ## Signal-based reactivity in JavaFX
 
 “Signals” usually means observable state values: a component reads a value, and consumers that depend on it are notified when it changes. This style is common in newer UI frameworks. JavaFX does not have a built-in API literally named `Signal`; its long-standing reactive primitives are **properties**, **observables**, **listeners**, and **bindings**. They can express many of the same ideas, but the APIs and lifecycle model are not identical to signal-based frameworks.
@@ -211,6 +239,33 @@ A view model can expose read-only JavaFX properties and explicit action methods.
 Do not confuse JavaFX property binding with automatic thread safety. Properties and scene-graph changes generally belong on the JavaFX Application Thread. Background results should be handed back to that thread before updating UI-observed state. Remove listeners and unbind when a view is disposed if they may retain it or cause updates after navigation.
 
 If a project wants a signal API specifically, evaluate a JavaFX-compatible library or framework against its needs: JavaFX version support, maintenance, threading rules, debugging, disposal/lifecycle behavior, and interoperability with standard controls. Avoid layering a second reactive system on top of JavaFX properties without a clear benefit.
+
+A property-backed form view model can keep validation state observable while exposing mutation through methods:
+
+```java
+import javafx.beans.binding.BooleanBinding;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.StringProperty;
+
+public final class RegistrationViewModel {
+    private final StringProperty name = new SimpleStringProperty("");
+    private final StringProperty email = new SimpleStringProperty("");
+    private final ReadOnlyBooleanWrapper valid = new ReadOnlyBooleanWrapper();
+
+    public RegistrationViewModel() {
+        BooleanBinding isValid = name.isEmpty().not().and(email.isEmpty().not());
+        valid.bind(isValid);
+    }
+
+    public StringProperty nameProperty() { return name; }
+    public StringProperty emailProperty() { return email; }
+    public ReadOnlyBooleanProperty validProperty() { return valid.getReadOnlyProperty(); }
+}
+```
+
+For real validation, replace the non-empty check with domain-appropriate rules and expose error messages as observable state. Note that a simple string property accessor is writable; expose read-only wrappers when the view should not own the source of truth.
 
 ## Organizing a desktop application
 
@@ -334,11 +389,56 @@ Desktop apps use different navigation patterns. A focused utility may use one wi
 
 Avoid creating a new stage for every screen without a clear user need. Multiple windows suit documents, inspectors, or detached tools, but introduce focus, ownership, and cleanup concerns.
 
+A simple single-window navigation shell can replace the center view while preserving the stage and surrounding application chrome:
+
+```java
+var shell = new BorderPane();
+var home = new Button("Home");
+var settings = new Button("Settings");
+var navigation = new HBox(8, home, settings);
+shell.setTop(navigation);
+shell.setCenter(new HomeView());
+
+home.setOnAction(event -> shell.setCenter(new HomeView()));
+settings.setOnAction(event -> shell.setCenter(new SettingsView()));
+```
+
+For a real app, avoid constructing a new view on every click if that loses expensive or user-entered state. A navigation service or view factory can manage view creation and state restoration.
+
 ## Data, persistence, and validation
 
 Keep data access out of controls and event handlers. Let a view model or application service coordinate user actions, and put persistence behind an interface when that improves testing or allows storage to change. A small app does not need a repository abstraction for every file operation; add boundaries when they clarify behavior.
 
 Validate input in the UI for prompt feedback, and enforce essential rules again in the application/domain layer. UI validation alone does not guarantee imported or stored data is valid. Avoid silently discarding input, and make save status and failures visible. For persistence, consider cancellation, atomic writes, schema changes, and recovery from partial failures as appropriate. Never perform slow persistence synchronously in an event handler.
+
+Keep the boundary small and injectable so application logic can be tested with an in-memory implementation:
+
+```java
+public interface NoteRepository {
+    List<Note> findAll() throws IOException;
+    void save(Note note) throws IOException;
+}
+
+public record Note(UUID id, String text) {}
+
+public final class CreateNote {
+    private final NoteRepository repository;
+
+    public CreateNote(NoteRepository repository) {
+        this.repository = repository;
+    }
+
+    public Note create(String text) throws IOException {
+        var cleaned = text.strip();
+        if (cleaned.isEmpty()) throw new IllegalArgumentException("Note cannot be empty");
+        var note = new Note(UUID.randomUUID(), cleaned);
+        repository.save(note);
+        return note;
+    }
+}
+```
+
+Imports are omitted here for readability. The UI should call this use case asynchronously when repository operations may take noticeable time.
 
 ## Errors and logging
 
@@ -346,11 +446,47 @@ Show concise, actionable messages to users; record technical context for develop
 
 Handle expected failures near the operation that can explain or recover from them. Offer retry, cancel, or fallback choices when appropriate. Avoid catch-all handlers that swallow errors and leave the UI appearing successful.
 
+For example, present a safe message while logging the exception for diagnosis:
+
+```java
+try {
+    createNote.create(editor.getText());
+} catch (IllegalArgumentException ex) {
+    statusLabel.setText(ex.getMessage()); // expected validation feedback
+} catch (IOException ex) {
+    logger.log(Level.SEVERE, "Could not save note", ex);
+    new Alert(Alert.AlertType.ERROR,
+            "The note could not be saved. Check the folder and try again.").show();
+}
+```
+
+This synchronous snippet illustrates error handling only. If saving can block, run it in a background task and deliver the outcome to the UI thread.
+
 ## Theming and visual design
 
 JavaFX CSS is not browser CSS: supported properties and selectors differ. Organize stylesheets, use semantic style classes, and verify styles against the JavaFX version in use. Define shared spacing, colors, and typography consistently; avoid brittle selectors that depend on skin internals.
 
 If supporting light and dark themes, make switching explicit, check contrast and focus indicators, and test dialogs and controls—not just the main screen. Consider platform conventions while maintaining a consistent product identity. Use appropriately scaled icons and accessible text for icon-only controls. Verify appearance on each supported OS and display scale.
+
+Attach stylesheets to the scene and switch between complete stylesheets rather than scattering color mutations throughout event handlers:
+
+```java
+var lightTheme = getClass().getResource("/styles/light.css").toExternalForm();
+var darkTheme = getClass().getResource("/styles/dark.css").toExternalForm();
+var scene = new Scene(root, 900, 600);
+scene.getStylesheets().setAll(lightTheme);
+
+themeChoice.setOnAction(event -> {
+    var selected = themeChoice.getValue();
+    scene.getStylesheets().setAll("Dark".equals(selected) ? darkTheme : lightTheme);
+});
+```
+
+```css
+/* light.css */
+.root { -fx-font-size: 14px; -fx-base: #f4f4f4; }
+.primary-action { -fx-font-weight: bold; }
+```
 
 ## UI design and accessibility
 
@@ -361,8 +497,27 @@ A desktop interface should work for more than the developer's machine and input 
 - Give controls meaningful accessible text, especially for icon-only buttons and custom controls.
 - Do not communicate state using color alone. Include text, icons, or another distinguishable cue.
 - Use clear labels, validation feedback, and confirmation for destructive actions.
-- Support localization with resource bundles rather than embedding user-facing text throughout code. Allow for translated text to be longer.
+- Support localization with resource bundles rather than embedding user-facing text throughout code. Allow for translated text to be longer. For example:
+
+```java
+var messages = ResourceBundle.getBundle("com.example.app.i18n.messages", userLocale);
+var title = new Label(messages.getString("window.title"));
+```
+
+```properties
+# messages.properties
+window.title=Project Overview
+```
 - Use consistent spacing and typography, and check contrast in the chosen theme.
+
+Set accessible text for controls whose meaning is not conveyed by visible text, and provide a tooltip as an additional—not sole—source of help:
+
+```java
+var refresh = new Button();
+refresh.setGraphic(new ImageView(refreshIcon));
+refresh.setAccessibleText("Refresh results");
+refresh.setTooltip(new Tooltip("Refresh results"));
+```
 
 ## Concurrency and application lifecycle
 
@@ -371,6 +526,32 @@ JavaFX event handlers and scene-graph updates run on the JavaFX Application Thre
 Handle completion, cancellation, and failure explicitly. Show a useful message to the user and log technical details for diagnosis. Avoid creating unmanaged threads for every action, and avoid updating scene-graph nodes directly from a background thread.
 
 Also consider lifecycle behavior: release resources when windows close, cancel work that is no longer needed, and avoid retaining references to discarded views through listeners or bindings. Use JavaFX animation and timers with care, and stop them when their owning screen is no longer active.
+
+A `Task` moves blocking work off the UI thread; its event handlers are delivered on the JavaFX Application Thread. Use an application-owned executor and shut it down when the application exits:
+
+```java
+private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+
+private void loadItems() {
+    var task = new Task<List<Item>>() {
+        @Override
+        protected List<Item> call() throws Exception {
+            return repository.loadItems(); // background thread
+        }
+    };
+
+    task.setOnSucceeded(event -> items.setAll(task.getValue()));
+    task.setOnFailed(event -> showLoadError(task.getException()));
+    ioExecutor.execute(task);
+}
+
+@Override
+public void stop() {
+    ioExecutor.shutdownNow();
+}
+```
+
+Import `java.util.concurrent.ExecutorService` and `Executors`. In a long-lived app, also expose cancellation, prevent stale results from overwriting newer requests, and avoid shutting down a shared executor while another window still needs it.
 
 ## Performance
 
@@ -386,7 +567,19 @@ Measure startup time, memory, and responsiveness on realistic data and hardware.
 
 Use Maven or Gradle to declare the JDK target, JavaFX modules, and any third-party libraries. JavaFX is not bundled with current JDK releases. The exact dependency configuration depends on the JavaFX version, build tool, operating system, and whether the project is modular.
 
-A modular application commonly requires `javafx.controls`, and `javafx.fxml` when loading FXML. The application module should declare what it uses and exports or opens only the packages that need to be accessible. Follow the official OpenJFX setup guidance for the project's chosen versions and target platforms.
+A modular application commonly requires `javafx.controls`, and `javafx.fxml` when loading FXML. The application module should declare what it uses and exports or opens only the packages that need to be accessible. Follow the official OpenJFX setup guidance for the project's chosen versions and target platforms. A minimal module descriptor might be:
+
+```java
+module com.example.app {
+    requires javafx.controls;
+    requires javafx.fxml;
+
+    exports com.example.app;
+    opens com.example.app.ui to javafx.fxml;
+}
+```
+
+The build tool must still provide the matching JavaFX modules and platform-specific artifacts; a module descriptor alone does not configure the runtime.
 
 ### Testing
 
@@ -395,7 +588,20 @@ A modular application commonly requires `javafx.controls`, and `javafx.fxml` whe
 - Add UI-level tests for key workflows, keyboard interaction, and regressions.
 - Keep tests deterministic; isolate filesystem, network, and time-dependent behavior behind replaceable collaborators.
 
-Not every project needs a large UI automation suite. Start with the behavior most likely to break or most important to users.
+Not every project needs a large UI automation suite. Start with the behavior most likely to break or most important to users. Business logic can be unit-tested without starting the JavaFX toolkit:
+
+```java
+@Test
+void createRejectsBlankNotes() {
+    var repository = new InMemoryNoteRepository();
+    var createNote = new CreateNote(repository);
+
+    assertThrows(IllegalArgumentException.class, () -> createNote.create("  "));
+    assertTrue(repository.findAll().isEmpty());
+}
+```
+
+A UI test should focus on a user workflow and use a JavaFX-aware test setup; do not assume ordinary unit-test threads can safely construct or manipulate scene-graph nodes.
 
 ### Packaging and updates
 
