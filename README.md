@@ -12,7 +12,10 @@ This repository explores how the same desktop GUI can be implemented in an older
 - [Modern Java and JavaFX practices](#modern-java-and-javafx-practices)
 - [Signal-based reactivity in JavaFX](#signal-based-reactivity-in-javafx)
 - [Organizing a desktop application](#organizing-a-desktop-application)
+- [Modeling choices for different domains](#modeling-choices-for-different-domains)
 - [Layout strategies for different desktop apps](#layout-strategies-for-different-desktop-apps)
+- [Graph and canvas layout exploration](#graph-and-canvas-layout-exploration)
+- [Geospatial and map-based JavaFX applications](#geospatial-and-map-based-javafx-applications)
 - [Navigation and window management](#navigation-and-window-management)
 - [Data, persistence, and validation](#data-persistence-and-validation)
 - [Errors and logging](#errors-and-logging)
@@ -21,6 +24,7 @@ This repository explores how the same desktop GUI can be implemented in an older
 - [Concurrency and application lifecycle](#concurrency-and-application-lifecycle)
 - [Performance](#performance)
 - [Project setup, testing, and distribution](#project-setup-testing-and-distribution)
+- [Further experiments](#further-experiments)
 - [Refactoring checklist](#refactoring-checklist)
 - [Repository status and comparison workflow](#repository-status-and-comparison-workflow)
 
@@ -300,6 +304,73 @@ src/main/resources/com/example/app/
 
 This is an example, not a mandatory architecture. Introduce layers when they clarify responsibilities, enable testing, or make changes safer. Avoid a class for every trivial operation.
 
+### Modeling a connected, hierarchical domain
+
+A mind map is more complex than a flat list: nodes have identity, parent/child relationships, editable content, and layout state. Keep these concepts in a domain model rather than making JavaFX `Node` instances the data source. Stable IDs are safer than list indexes because nodes can be reordered or deleted. For a strict tree, each non-root node has one parent; a general graph needs explicit edges and cycle rules instead.
+
+The following is a modeling sketch, not a complete compilable implementation (imports, constructors, and mutation methods are intentionally omitted):
+
+```java
+public record MindMapId(UUID value) {}
+public record MindNodeId(UUID value) {}
+public record Point(double x, double y) {}
+public record MindNodeData(MindNodeId id, String text, Point position) {}
+
+public final class MindMap {
+    private final MindMapId id;
+    private final Map<MindNodeId, MindNodeData> nodes;
+    private final Map<MindNodeId, MindNodeId> parentByChild;
+
+    // Constructor and mutation methods should defensively copy collections
+    // and enforce invariants (unique IDs, valid parent references, one root).
+}
+```
+
+This sketch separates persisted/domain data from JavaFX controls. A fuller model should define operations such as `addChild`, `moveSubtree`, `rename`, and `removeSubtree`, and validate invariants at those boundaries. Decide whether layout coordinates are persisted user-authored state or derived state. If multiple parents, cross-links, or references are allowed, represent edges explicitly and define how cycles are prevented or handled.
+
+For large models, avoid exposing mutable collections. Return immutable snapshots and use commands or domain methods for changes. Keep JavaFX properties in a view model when UI observation is needed; do not make domain entities depend on the JavaFX toolkit unless that coupling is an intentional trade-off.
+
+### Modeling choices for different domains
+
+Choose the model shape from the domain's rules and operations, not from the control used to display it:
+
+| Model shape | Suitable when | Typical representation | Watch out for |
+|---|---|---|---|
+| Flat collection | Items are independent | `List<Item>` or `Map<Id, Item>` | Avoid relying on list position as identity |
+| Tree | Each child has at most one parent; no cycles | Nodes plus `parentId`, or parent-owned children | Moving/removing a branch must preserve parent and root invariants |
+| Directed acyclic graph (DAG) | Nodes may be shared by multiple parents, but cycles are invalid | Nodes plus directed edges | Deleting a node and deleting an edge have different semantics |
+| General graph | Arbitrary links or cycles are meaningful | Node table plus edge table | Traversal must account for cycles; define edge direction and multiplicity |
+| Relational/normalized | Data has reusable entities, constraints, and queries | Entities/tables connected by IDs | Keep persistence schema concerns out of UI controls |
+| Document/value object | Data is mostly owned as one aggregate and saved together | Immutable records containing nested values | Copy/update semantics and document versioning matter |
+| Event/command model | History, undo/redo, audit, or collaboration is central | Commands/events applied to state | More complexity; event evolution and replay need design |
+
+For a mind map, choose a strict tree if every idea belongs to exactly one branch. If cross-links are first-class, keep tree containment separate from references: a containment edge answers “who owns this child?” while a reference edge answers “what else is related?” That distinction makes delete, move, serialization, and display rules much clearer.
+
+A normalized snapshot can represent either relationship explicitly:
+
+```java
+record NodeId(UUID value) {}
+record MapNode(NodeId id, String text, double x, double y) {}
+record Containment(NodeId parentId, NodeId childId) {}
+record Reference(NodeId fromId, NodeId toId, String label) {}
+record MindMapSnapshot(
+        UUID mapId,
+        int schemaVersion,
+        List<MapNode> nodes,
+        List<Containment> containment,
+        List<Reference> references) {}
+```
+
+The snapshot is a transfer/persistence shape, not necessarily the live domain API. On load, validate unique IDs, references to existing nodes, exactly one root if required, no containment cycles, and any limits on cross-links. Keep file schema versioning separate from the Java class version so stored maps can evolve safely.
+
+Other useful modeling distinctions:
+
+- **Entity vs. value:** entities have stable identity (`NodeId`); values such as color, point, or font can be compared by their contents.
+- **Domain model vs. DTO:** domain objects enforce rules; DTOs/snapshots move data across persistence or API boundaries.
+- **Domain model vs. view model:** the view model may contain selected node, validation messages, and JavaFX properties—state that is not part of the saved map.
+- **Containment vs. ordering:** parent-child membership does not always imply display order. If order matters, store an explicit position/index or sequence key and define how it changes on insert/move.
+- **Persisted vs. derived state:** node text and user-arranged coordinates are usually persisted; selection, hover, and temporary drag offsets usually are not. Automatic layout coordinates may be derived and recomputed.
+
 ## Layout strategies for different desktop apps
 
 There is no single best layout for every desktop application. Choose containers according to the relationships between content, and combine them to form the overall window. JavaFX layout panes calculate child positions and sizes; avoid treating a window as a fixed canvas unless the content genuinely needs precise positioning.
@@ -317,7 +388,162 @@ There is no single best layout for every desktop application. Choose containers 
 
 These are starting points, not prescriptions. A single application may combine several strategies: a `BorderPane` for the main window, a `SplitPane` in its center, and a `GridPane` inside a settings tab.
 
-### Understand the main layout panes
+### Nested layout composition
+
+Complex desktop screens should be built as a hierarchy of regions, with each container responsible for one local layout problem. Think from the outside in: window shell, major work areas, then controls within each area. Avoid one giant pane that knows every control, and avoid nested containers that contribute no meaningful sizing or alignment behavior.
+
+For a mind-map editor, a useful composition could be:
+
+```text
+BorderPane (application window)
+├── top: VBox
+│   ├── MenuBar
+│   └── ToolBar
+├── center: SplitPane
+│   ├── left: BorderPane (outline/navigation)
+│   │   ├── top: search field
+│   │   └── center: TreeView<MindNodeId>
+│   └── center: BorderPane (editor)
+│       ├── center: ScrollPane / transformed map surface
+│       └── bottom: status and zoom controls
+└── bottom: status bar
+```
+
+The tree/outline and canvas are two views of the same model, not separate copies of the map data. Selection should synchronize through a selected node ID in the view model. A `SplitPane` lets the user resize navigation versus canvas; each side can independently use its own nested panes.
+
+```java
+var outline = new TreeView<MindNodeId>();
+var mapSurface = new Pane();
+var mapScroll = new ScrollPane(mapSurface);
+mapScroll.setPannable(true);
+
+var editor = new BorderPane(mapScroll);
+editor.setBottom(new HBox(8, new Label("Zoom"), zoomSlider));
+
+var split = new SplitPane(new BorderPane(outline), editor);
+split.setDividerPositions(0.24);
+var window = new BorderPane();
+window.setTop(new VBox(menuBar, toolBar));
+window.setCenter(split);
+window.setBottom(statusBar);
+```
+
+This snippet is a structural sketch: `TreeView` needs a populated tree model and the map surface needs its own layout/zoom policy. Keep nested panes responsible for sizing and alignment, not business rules. For deeply nested UIs, extract named view classes (`MapEditorView`, `OutlineView`, `InspectorView`) so ownership and layout remain understandable.
+
+### Nested layouts are not domain hierarchies
+
+A UI can be nested without the data being a tree, and a tree-shaped domain does not require one UI container per model node. Do not construct a nested `VBox` for every mind-map node just to mirror parent/child relationships: a large map is better rendered on a dedicated surface with explicit coordinates or a layout algorithm. Use `TreeView` for an outline; use a canvas/custom pane or graph visualization for a spatial map. These are different projections of the same domain data.
+
+## Graph and canvas layout exploration
+
+Once an app displays connected nodes on a canvas, ordinary layout panes no longer solve the whole problem. They can compose the editor chrome, but a graph-layout strategy must decide where the graph's nodes and edges belong. Keep the **model**, **layout algorithm**, and **renderer** separate: the model defines relationships, the algorithm calculates positions, and the renderer turns positions and edges into JavaFX visuals.
+
+### Choose a graph layout by task
+
+| Strategy | Good fit | Trade-offs |
+|---|---|---|
+| User-arranged / manual | Mind maps, whiteboards, diagrams where spatial meaning is user-authored | Preserves user intent; needs drag, pan, zoom, and overlap handling |
+| Layered/tree | Organization charts, dependency trees, workflows with direction | Predictable levels; wide/deep trees can consume substantial space |
+| Radial | Compact hierarchies or focus-centered exploration | Uses space efficiently around a center; labels and uneven subtrees can collide |
+| Force-directed | Exploratory networks with many cross-links | Reveals clusters; may move on each run and can be expensive or visually unstable |
+| Grid / swimlane | Workflows with categories, stages, or ownership lanes | Strong alignment and comparison; requires meaningful categories and lane rules |
+| Timeline / sequence | Events ordered by time or process steps | Makes temporal order clear; is unsuitable when arbitrary links dominate |
+
+A mind map often benefits from a **hybrid**: an automatic tree layout creates a readable initial arrangement, then users can move nodes manually. Record whether positions are manually pinned. When rerunning layout, preserve pinned positions and clearly communicate if unpinned nodes move.
+
+### Separate world coordinates from screen coordinates
+
+Store or calculate node positions in a graph's **world coordinate** space. Apply viewport pan and zoom only when rendering. This avoids rewriting every node's model position when the user zooms, and it makes save/load and fit-to-content behavior easier to define. Keep selection, drag preview, and viewport state separate from persistent node data unless the product explicitly saves them.
+
+For a tree layout, a common simple algorithm assigns horizontal position by depth and vertical position by leaf order; each parent is centered over its children. The algorithm should return positions rather than directly mutating JavaFX controls:
+
+```java
+Map<NodeId, Point> layoutTree(MindMapSnapshot map, double levelGap, double siblingGap) {
+    // 1. Visit children before parents; assign each leaf the next free y slot.
+    // 2. Assign each parent the average y of its children.
+    // 3. Set x = depth * levelGap for every node.
+    // 4. Return an immutable NodeId -> Point map for the renderer.
+}
+```
+
+This pseudocode intentionally leaves out details such as variable node dimensions, multiple roots, collapsed branches, and edge routing. A production layout should account for actual node bounds and labels rather than treating all nodes as identical points.
+
+### Make the canvas usable at scale
+
+- Put the graph surface inside a viewport with pan and zoom; keep toolbars and inspectors outside the transformed graph so they remain a stable size.
+- Provide fit-to-content, reset zoom, and center-on-selection actions.
+- Anchor connectors at node boundaries, route edges to reduce crossings, and draw edges behind nodes.
+- Keep hit targets and text readable at useful zoom levels; consider hiding secondary detail when zoomed far out.
+- For large maps, avoid one heavyweight JavaFX control per visual primitive if profiling shows scene-graph overhead. A `Canvas` can render many simple edges/nodes efficiently, but requires custom hit testing, focus, accessibility, and redraw logic. A scene graph is easier when nodes need independent interaction.
+- Consider virtualization or culling: do not create/render off-screen details unnecessarily for very large graphs.
+
+## Geospatial and map-based JavaFX applications
+
+JavaFX can host map-oriented desktop interfaces, but it does not provide a full geographic information system (GIS) or a built-in slippy map control. Choose an integration strategy based on whether the app needs interactive online maps, offline maps, GIS analysis, or a small custom visualization.
+
+### Integration approaches
+
+| Approach | Suitable for | Trade-offs |
+|---|---|---|
+| JavaFX `Canvas` or custom `Pane` | Focused map visualization, custom overlays, small datasets | Full control; projection, tile loading, rendering, hit testing, and accessibility are your responsibility |
+| `WebView` with a JavaScript mapping library | Rich interactive web maps and mature map controls | Web stack and Java/JS boundary; network, content security, and runtime compatibility need care |
+| GIS library plus JavaFX renderer | Desktop GIS workflows, data conversion, spatial queries, and analysis | GIS libraries handle data/operations, but are not automatically JavaFX UI controls; integration and dependency size matter |
+| Static image or tile viewer | Read-only maps, offline plans, simple local datasets | Simpler and predictable; limited interaction and data exploration |
+
+A common architecture keeps geographic data and operations in Java services, then presents results in a JavaFX view. Libraries such as GeoTools provide Java geospatial data and processing capabilities; they are not a JavaFX map widget. A web mapping library can be embedded in JavaFX `WebView`, but that makes the map surface a web application hosted inside the desktop app. Check current library/platform support, licenses, and version compatibility before selecting dependencies.
+
+### `WebView` integration sketch
+
+A local HTML page can host a JavaScript map library, while JavaFX controls surround the `WebView`. This approach requires the JavaFX Web module (`javafx-web` dependency and `requires javafx.web;` in a named module), in addition to controls. Load trusted, bundled content when possible; online basemaps and scripts may require network access, attribution, service terms, and an API key.
+
+```java
+var mapView = new WebView();
+var engine = mapView.getEngine();
+engine.load(getClass().getResource("/map/index.html").toExternalForm());
+
+var root = new BorderPane(mapView);
+root.setTop(new ToolBar(new Button("Zoom in"), new Button("Locate")));
+```
+
+JavaScript interaction should be established only after the page has loaded. Validate and encode data crossing the Java/JavaScript boundary. Do not expose unrestricted Java objects to untrusted web content, and do not assume the WebView engine has the same capabilities as a current standalone browser. Test the required mapping library against the WebView bundled with the chosen JavaFX release.
+
+### Geographic concepts the UI must respect
+
+- **Coordinate reference systems (CRS):** Know whether coordinates are longitude/latitude or projected map coordinates. Do not treat degrees as screen pixels.
+- **Projection:** A projection transforms geographic coordinates into a 2D plane; it introduces distortion. Select one appropriate for the region and task.
+- **Extent and scale:** Fit-to-region, zoom limits, and scale bars should use map coordinates and viewport dimensions consistently.
+- **Tiles and attribution:** Tile services have usage policies, caching rules, attribution requirements, and sometimes authentication. Do not assume public tile endpoints are free for unrestricted production use.
+- **Geometries and boundaries:** Handle points, lines, polygons, holes, invalid geometries, and coordinates crossing the antimeridian where relevant.
+- **Coordinate precision:** Preserve source precision in the model; simplify geometry only for display at a particular zoom level.
+- **Offline use:** Plan for local data, tile caching/licensing, and graceful behavior when network services are unavailable.
+
+Keep map data in geographic/domain coordinates; transform to screen coordinates at the rendering boundary. On pan or zoom, update the viewport transform rather than rewriting persisted source coordinates. Keep selection and feature identity stable across redraws by using IDs, not pixel positions.
+
+A deliberately limited example maps longitude/latitude into a fixed regional viewport. It demonstrates the transform boundary only; it is not a general projection and does not handle wrapping, clipping, or geodesic distance:
+
+```java
+record GeoPoint(double longitude, double latitude) {}
+
+Point2D toScreen(GeoPoint point, Bounds extent, double width, double height) {
+    double x = (point.longitude() - extent.getMinX()) / extent.getWidth() * width;
+    double y = (extent.getMaxY() - point.latitude()) / extent.getHeight() * height;
+    return new Point2D(x, y); // invert latitude for screen coordinates (Y grows downward)
+}
+
+void drawPoint(GraphicsContext graphics, GeoPoint point, Bounds extent,
+               double width, double height) {
+    Point2D screen = toScreen(point, extent, width, height);
+    graphics.fillOval(screen.getX() - 4, screen.getY() - 4, 8, 8);
+}
+```
+
+In real applications, use a CRS-aware projection library for transformations and spatial calculations. This basic extent mapping is suitable only for a small illustration where the coordinate assumptions are explicit.
+
+### A practical first map experiment
+
+Start with a small local dataset of points or paths. Render a background and points on a `Canvas`, add pan/zoom, and let the user select a feature. Then compare that implementation with a `WebView` map using the same domain objects. Measure startup, rendering, interaction latency, offline behavior, and implementation complexity. This comparison makes the trade-offs concrete without committing the whole app to one renderer.
+
+## Understand the main layout panes
 
 - **`BorderPane`** divides a window into top, bottom, left, right, and center regions. The center receives remaining space, making it a useful application shell. It is not a general-purpose grid; use another pane inside a region when that region needs more structure.
 - **`VBox` and `HBox`** arrange children vertically or horizontally. They are good for toolbars, action rows, and simple forms. Use spacing, padding, alignment, and growth priorities deliberately rather than inserting empty spacer nodes everywhere.
@@ -608,6 +834,20 @@ A UI test should focus on a user workflow and use a JavaFX-aware test setup; do 
 Running an application from an IDE is not the same as distributing it. Decide which operating systems and CPU architectures are supported, how users install and launch the app, and how the Java runtime and JavaFX libraries are supplied. Options include a runtime image (often built with `jlink`/`jpackage`) or a platform-specific installer. Native packages generally need to be built and tested for their target OS; signing, notarization, and installer requirements vary by platform.
 
 Plan application updates and security maintenance, including refreshing bundled runtimes and dependencies. Test clean installation, launch, upgrade, and uninstall on each supported platform—not just IDE execution. Consult current OpenJFX and JDK packaging documentation because requirements change across releases.
+
+## Further experiments
+
+These experiments extend the mind-map and JavaFX examples. Each can be implemented behind a small interface and compared using the same sample data and user tasks:
+
+1. **Compare graph layouts:** Implement tree/layered and radial placement for one mind map; evaluate overlap, readability, stability, and how well manually pinned nodes are preserved. Add force-directed layout only if cross-links make it useful.
+2. **Benchmark rendering:** Render the same graph as independent JavaFX nodes and as `Canvas` drawing. Compare frame time, memory, hit testing, keyboard access, and accessibility as node counts grow.
+3. **Add versioned persistence:** Save a snapshot with a schema version, load it, and test older versions, duplicate IDs, missing parents, and cycles. Keep migrations separate from UI code.
+4. **Compare undo/redo strategies:** Prototype command history versus periodic immutable snapshots for adding, moving, renaming, and deleting a subtree. Compare memory cost and correctness.
+5. **Extend the model:** Begin with a strict tree, then add reference edges. Decide whether deleting a node removes its references, what moving a subtree means, and how cycles are prevented.
+6. **Explore complex interactions:** Combine a spatial canvas with an outline or inspector; synchronize selection by stable ID and test keyboard navigation, focus, zoom/pan, and resize behavior.
+7. **Try geospatial rendering:** Plot a local GeoJSON dataset in a JavaFX `Canvas`, then host a web mapping library in `WebView`. Compare projections, interaction, offline support, and dependency/runtime costs.
+
+For meaningful comparisons, keep the data and user task constant, record the chosen Java/JavaFX/library versions, and write down both qualitative observations and measurable results. Avoid treating a single benchmark or layout screenshot as a universal answer.
 
 ## Refactoring checklist
 
