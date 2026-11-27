@@ -623,9 +623,13 @@ When comparing or modernizing an implementation, ask:
 8. Are resources, listeners, and background tasks cleaned up appropriately?
 9. Is the new structure solving a real maintenance problem, or just adding layers?
 
+## Examples
+
+Runnable examples live under [`examples/`](examples/). The first is a minimal JavaFX mind-map editor with draggable nodes and parent-child connections; see its [README](examples/mindmap/README.md) for requirements and run instructions.
+
 ## Repository status and comparison workflow
 
-This repository currently documents comparison principles and illustrative snippets; these snippets are not a complete buildable application. The intended next step is to implement the same feature in clearly separated old-style and modern versions, with build/run instructions for each. Do not treat the README examples as proof that a runnable old/new implementation already exists.
+The root README documents comparison principles and illustrative snippets. The mind-map project is a runnable modern-style example, but this repository does not yet contain a paired legacy implementation of that same feature. Do not treat the root README snippets as a complete buildable application.
 
 For each feature comparison, document:
 
