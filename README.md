@@ -7,6 +7,7 @@ This repository explores how the same desktop GUI can be implemented in an older
 ## Contents
 
 - [JavaFX basics](#javafx-basics)
+- [JavaFX APIs and UI primitives](#javafx-apis-and-ui-primitives)
 - [The wrong way and the right way to use JavaFX](#the-wrong-way-and-the-right-way-to-use-javafx)
 - [Outdated vs. modern JavaFX: side-by-side comparison](#legacy-and-modern-approaches)
 - [Counter example: old-style vs. modern implementation](#counter-example)
@@ -42,6 +43,47 @@ JavaFX is a Java toolkit for desktop user interfaces. A JavaFX application commo
 - The **JavaFX Application Thread**, which processes UI events and updates the scene graph.
 
 JavaFX includes standard controls, layout panes, CSS styling, observable properties and bindings, FXML, animation, charts, and media APIs. JavaFX is distributed separately from the JDK in current Java releases, so projects declare JavaFX dependencies explicitly.
+
+## JavaFX APIs and UI primitives
+
+An **API** is the set of classes, methods, properties, and contracts a library exposes for application code to use. A **UI primitive** is a small building block—such as a control, layout container, event, or observable property—that can be combined to build an interface. JavaFX provides these building blocks; good application code composes them rather than reimplementing their behavior or depending on toolkit internals.
+
+| Primitive / API area | Common JavaFX types | Use it for |
+|---|---|---|
+| Application and window lifecycle | `Application`, `Stage`, `Scene` | Starting the app and showing top-level windows |
+| Scene graph | `Node`, `Parent`, `Group` | Composing and managing visual elements as a tree |
+| Controls | `Button`, `TextField`, `ListView`, `TableView` | Standard interactive input and data presentation |
+| Layout | `BorderPane`, `VBox`, `HBox`, `GridPane`, `StackPane` | Arranging content that adapts to available space |
+| Geometry and drawing | `Shape`, `Line`, `Canvas`, `GraphicsContext` | Visual primitives, diagrams, and custom rendering |
+| State and reactivity | JavaFX properties, `ObservableList`, bindings, listeners | Exposing changes and deriving UI state |
+| Input and events | `ActionEvent`, mouse/key events, event handlers | Responding to user actions and input |
+| Styling and view markup | JavaFX CSS, FXML | Separating visual styling or describing view structure when useful |
+| Background work | `Task`, `Service`, Java executors | Keeping blocking or expensive work off the UI thread |
+
+These APIs fit together: controls and shapes are scene-graph nodes; layout panes are containers that size and position child nodes; events carry user actions; properties and observables expose changes. Use a **control** when it already expresses the interaction, a **layout pane** for ordinary arrangement, and `Canvas` when many simple visuals are better drawn together than represented as individually interactive nodes. `Canvas` trades built-in per-node focus, accessibility, and hit testing for direct drawing control.
+
+Prefer public JavaFX APIs documented for the JavaFX release your app targets. Avoid relying on implementation details of a control's skin or internal scene-graph children; those can change between releases. Also distinguish JavaFX primitives from domain concepts: for example, a `Button` is a UI primitive, while a `Book`, `Task`, or `MindMapNode` belongs to the application's model.
+
+### Application-defined APIs and primitives
+
+Applications can define their own APIs and reusable UI building blocks. A **custom API** is a deliberate contract your application exposes between parts of the code—for example, `board.moveTask(taskId, destination)` or `document.addChapter(chapter)`. A **custom UI primitive** is a reusable visual component, such as a task card or chapter outline, built from JavaFX nodes or, when necessary, a custom control.
+
+| Need | Prefer | Example |
+|---|---|---|
+| Reuse an interaction or visual arrangement | Compose existing controls in a small view/component class | `TaskCard` composed from `HBox`, `Label`, and `Button` |
+| Share a domain operation across screens or tests | A focused model/service method with domain types | `moveTask(TaskId, Column)` |
+| A specialized widget with its own interaction, accessibility, and public properties | A custom JavaFX `Control` only when composition is insufficient | A specialized editor or timeline control |
+| Draw many simple visual items efficiently | `Canvas` plus explicit model-to-rendering and hit-testing code | A large graph or chart surface |
+
+Keep these contracts small and based on stable concepts. Pass domain values or callbacks into UI components instead of having components reach into unrelated screens or global state. Keep business rules out of custom controls so they can be tested without starting JavaFX. Prefer composing `Button`, `Label`, and layout panes over subclassing `Control` or `Region`; custom controls bring additional responsibilities such as accessibility, keyboard behavior, focus, sizing, and styling. Create one when it solves a real reuse or interaction need—not just to wrap a single JavaFX node.
+
+For example, an application-level API can stay independent of the view (illustrative signature):
+
+```java
+boolean moveTask(TaskId id, Column destination);
+```
+
+A JavaFX component can then call that operation and render its result. This separation keeps the custom API useful to tests and other UI surfaces, while the component remains a presentation building block.
 
 ## The wrong way and the right way to use JavaFX
 
@@ -918,7 +960,7 @@ When comparing or modernizing an implementation, ask:
 
 ## Examples
 
-Runnable examples live under [`examples/`](examples/): a [JavaFX mind-map editor](examples/mindmap/README.md) with draggable nodes and parent-child connections, and a [book-drafting app](examples/book-drafter/README.md) for chapter-based writing with Markdown import/export. Each example documents its requirements and run instructions.
+Runnable examples live under [`examples/`](examples/): a [JavaFX mind-map editor](examples/mindmap/README.md), a [book-drafting app](examples/book-drafter/README.md) with Markdown import/export, and a [drag-and-drop Kanban board](examples/dnd-kanban-board/README.md). Each example documents its requirements and run instructions.
 
 ## Repository status and comparison workflow
 

@@ -1,0 +1,52 @@
+.root {
+    -fx-font-family: "System";
+    -fx-font-size: 14px;
+    -fx-background-color: #f1f5f9;
+}
+
+.app-title {
+    -fx-font-size: 24px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #0f172a;
+}
+
+.kanban-lane {
+    -fx-background-color: #e2e8f0;
+    -fx-background-radius: 12px;
+    -fx-padding: 12px;
+}
+
+.kanban-lane.drop-target {
+    -fx-background-color: #c7d2fe;
+    -fx-border-color: #4f46e5;
+    -fx-border-width: 2px;
+    -fx-border-radius: 12px;
+}
+
+.lane-header {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1e293b;
+}
+
+.task-count {
+    -fx-background-color: #cbd5e1;
+    -fx-background-radius: 12px;
+    -fx-padding: 2px 8px;
+}
+
+.task-card {
+    -fx-background-color: white;
+    -fx-background-radius: 8px;
+    -fx-border-color: #cbd5e1;
+    -fx-border-radius: 8px;
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.10), 5, 0.1, 0, 1);
+}
+
+.task-title {
+    -fx-text-fill: #0f172a;
+}
+
+.task-card:focused {
+    -fx-border-color: #4f46e5;
+}
