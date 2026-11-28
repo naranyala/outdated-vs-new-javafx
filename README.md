@@ -918,7 +918,7 @@ When comparing or modernizing an implementation, ask:
 
 ## Examples
 
-Runnable examples live under [`examples/`](examples/). The first is a minimal JavaFX mind-map editor with draggable nodes and parent-child connections; see its [README](examples/mindmap/README.md) for requirements and run instructions.
+Runnable examples live under [`examples/`](examples/): a [JavaFX mind-map editor](examples/mindmap/README.md) with draggable nodes and parent-child connections, and a [book-drafting app](examples/book-drafter/README.md) for chapter-based writing with Markdown import/export. Each example documents its requirements and run instructions.
 
 ## Repository status and comparison workflow
 

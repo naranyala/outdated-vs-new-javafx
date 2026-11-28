@@ -6,6 +6,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextInputDialog;
@@ -251,7 +252,11 @@ public class MindMapApp extends Application {
             view.setLayoutX(x);
             view.setLayoutY(y);
             view.setFocusTraversable(true);
+            view.setAccessibleRole(AccessibleRole.BUTTON);
             view.setAccessibleText("Mind map node: " + title);
+            view.setAccessibleHelp(parent == null
+                    ? "Root node. Use arrow keys to navigate; Alt+arrows to move."
+                    : "Use arrow keys to navigate; Alt+arrows to move. Press F2 to rename or Delete to remove this node and its descendants.");
             view.setOnKeyPressed(event -> handleNodeKey(this, event));
             view.setOnMousePressed(event -> {
                 select(this);
