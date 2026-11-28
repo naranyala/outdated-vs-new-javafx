@@ -7,8 +7,9 @@ This repository explores how the same desktop GUI can be implemented in an older
 ## Contents
 
 - [JavaFX basics](#javafx-basics)
-- [Legacy and modern approaches](#legacy-and-modern-approaches)
-- [Counter example](#counter-example)
+- [The wrong way and the right way to use JavaFX](#the-wrong-way-and-the-right-way-to-use-javafx)
+- [Outdated vs. modern JavaFX: side-by-side comparison](#legacy-and-modern-approaches)
+- [Counter example: old-style vs. modern implementation](#counter-example)
 - [Modern Java and JavaFX practices](#modern-java-and-javafx-practices)
 - [Signal-based reactivity in JavaFX](#signal-based-reactivity-in-javafx)
 - [Organizing a desktop application](#organizing-a-desktop-application)
@@ -16,6 +17,7 @@ This repository explores how the same desktop GUI can be implemented in an older
 - [Layout strategies for different desktop apps](#layout-strategies-for-different-desktop-apps)
 - [Graph and canvas layout exploration](#graph-and-canvas-layout-exploration)
 - [Geospatial and map-based JavaFX applications](#geospatial-and-map-based-javafx-applications)
+- [Understand the main layout panes](#understand-the-main-layout-panes)
 - [Navigation and window management](#navigation-and-window-management)
 - [Data, persistence, and validation](#data-persistence-and-validation)
 - [Errors and logging](#errors-and-logging)
@@ -26,7 +28,9 @@ This repository explores how the same desktop GUI can be implemented in an older
 - [Project setup, testing, and distribution](#project-setup-testing-and-distribution)
 - [Further experiments](#further-experiments)
 - [Refactoring checklist](#refactoring-checklist)
+- [Runnable examples](#examples)
 - [Repository status and comparison workflow](#repository-status-and-comparison-workflow)
+- [What this repository compares](#what-this-repository-compares)
 
 ## JavaFX basics
 
@@ -38,6 +42,55 @@ JavaFX is a Java toolkit for desktop user interfaces. A JavaFX application commo
 - The **JavaFX Application Thread**, which processes UI events and updates the scene graph.
 
 JavaFX includes standard controls, layout panes, CSS styling, observable properties and bindings, FXML, animation, charts, and media APIs. JavaFX is distributed separately from the JDK in current Java releases, so projects declare JavaFX dependencies explicitly.
+
+## The wrong way and the right way to use JavaFX
+
+There is no single architecture that is right for every JavaFX application. The practices below are warning signs and useful defaults—not rigid rules. Choose the simplest design that keeps the UI responsive and the code understandable.
+
+### The wrong way (common pitfalls)
+
+- Put the entire application in one large `Application` subclass or `start()` method, mixing view construction, domain rules, and persistence.
+- Use fixed coordinates for ordinary forms and screens, or manually synchronize control values that JavaFX layout and properties can handle.
+- Perform file, network, or expensive computation directly in an event handler, blocking the JavaFX Application Thread.
+- Treat JavaFX controls as the source of truth for domain data, or let domain rules depend on UI nodes.
+- Create bindings, listeners, FXML, or architectural layers everywhere by default, without a concrete need; forgotten listeners and bindings can also retain discarded views.
+- Assume JavaFX properties make updates thread-safe, or that JavaFX CSS behaves exactly like browser CSS.
+
+### The right way (practical defaults)
+
+- Keep UI presentation, application actions, and domain rules in clear responsibilities. A small app can still use a single class; split it when doing so improves clarity.
+- Use layout panes for responsive composition, CSS for visual styling, and properties/bindings where observable state benefits from them.
+- Keep slow work off the JavaFX Application Thread using `Task`, `Service`, or an application-managed executor, and apply UI-observed results on the JavaFX thread.
+- Keep domain data independent of controls. Let views forward user intent to focused methods or services, and test domain behavior without launching the UI.
+- Manage lifecycle: cancel obsolete work and remove listeners or unbind when views are disposed if they could cause leaks or stale updates.
+- Declare JavaFX dependencies and supported versions explicitly, and validate accessibility, keyboard behavior, and error feedback as part of the UI.
+
+For example, avoid doing this in a button handler:
+
+```java
+saveButton.setOnAction(event -> {
+    // A slow network or disk operation freezes the UI until it returns.
+    repository.save(document);
+    statusLabel.setText("Saved");
+});
+```
+
+Instead, run the operation in a background task and update the interface when it completes. For reusable operations, place task creation and error handling in an application service rather than growing the view's event handler:
+
+```java
+Task<Void> saveTask = new Task<>() {
+    @Override
+    protected Void call() throws Exception {
+        repository.save(document);
+        return null;
+    }
+};
+saveTask.setOnSucceeded(event -> statusLabel.setText("Saved"));
+saveTask.setOnFailed(event -> statusLabel.setText("Save failed"));
+executor.execute(saveTask);
+```
+
+The example assumes `repository`, `document`, `statusLabel`, and an application-owned `executor` are already defined. Production code should also expose actionable error details, manage task cancellation, and shut down the executor with the application.
 
 ## Legacy and modern approaches
 
