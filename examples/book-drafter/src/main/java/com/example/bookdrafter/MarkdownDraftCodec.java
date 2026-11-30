@@ -47,8 +47,12 @@ public final class MarkdownDraftCodec {
     }
 
     private static String trimTrailingNewlines(StringBuilder text) {
+        int start = 0;
         int end = text.length();
-        while (end > 0 && text.charAt(end - 1) == '\n') end--;
-        return text.substring(0, end);
+        // Blank lines separating a Markdown heading from its body are syntax,
+        // not leading whitespace in the chapter text.
+        while (start < end && text.charAt(start) == '\n') start++;
+        while (end > start && text.charAt(end - 1) == '\n') end--;
+        return text.substring(start, end);
     }
 }

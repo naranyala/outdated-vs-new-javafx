@@ -4,6 +4,10 @@ This roadmap describes a gradual path from the current small drafting demo to a 
 
 ## Current baseline
 
+- [x] **Runtime verification:** fixed Markdown chapter parsing so the blank separator after an `##` heading is not included as a leading newline; `mvn test` passes (7 tests), and the JavaFX app launched and remained running in a GUI smoke test.
+- [ ] **Expand codec edge-case coverage:** add round-trip tests for empty chapter bodies, Unicode, Windows line endings, and whitespace at chapter-body boundaries; explicitly document any whitespace the simple Markdown format cannot preserve.
+- [ ] **Add UI smoke/workflow coverage:** verify new/open/save/save-as, dirty-state prompts, and chapter editing through UI automation or a repeatable manual checklist.
+
 The app supports a book title, an ordered chapter list, chapter title/body editing, a live word count, Markdown open/save/save-as, current-file tracking, and prompts to protect unsaved edits. The document model is separate from JavaFX controls, and Markdown handling lives in its own codec. JUnit tests cover core model and codec behavior.
 
 ## Phase 1 — Correctness and safe drafting

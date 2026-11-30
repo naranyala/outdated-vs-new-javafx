@@ -4,6 +4,10 @@ A staged plan for growing this example without losing its focus: a small, unders
 
 ## Current baseline
 
+- [x] **Runtime verification:** `mvn test` passes (3 tests), and the JavaFX app launched and remained running in a GUI smoke test.
+- [ ] **Add a repeatable UI smoke checklist or UI test:** cover adding, editing, moving (drag and keyboard alternative), and deleting a task, including canceling deletion.
+- [ ] **Improve small-window behavior:** verify lane/card controls remain reachable at narrow window sizes and document expected horizontal scrolling.
+
 - [x] Three fixed workflow columns with sample cards.
 - [x] Add, rename, and delete tasks; validate nonblank titles.
 - [x] Drag tasks between columns while preserving task IDs.

@@ -196,7 +196,9 @@ public class MindMapApp extends Application {
         canAddSibling.set(node != null && node.parent != null);
         canDeleteSelection.set(node != null && node.parent != null);
         for (var item : nodes) {
-            item.view.getStyleClass().setAll(item == selected ? "mind-node", "selected" : "mind-node");
+            item.view.getStyleClass().setAll(item == selected
+                    ? List.of("mind-node", "selected")
+                    : List.of("mind-node"));
         }
         if (node != null) node.view.requestFocus();
     }

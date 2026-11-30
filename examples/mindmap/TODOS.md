@@ -4,6 +4,11 @@ This list tracks the modernization plan for the minimal JavaFX mind-map example.
 
 ## Modernization roadmap
 
+- [x] **Restore compilation and verify launch:** fixed selected-node style-list construction; `mvn package` passes, and the JavaFX app launched and remained running in a GUI smoke test.
+- [ ] **Add regression coverage for current interactions:** extract testable mind-map operations and cover root protection, descendant deletion, keyboard navigation, and non-overlapping initial placement.
+- [ ] **Handle map reset safely:** confirm before replacing a map once editing/persistence creates user-owned state; currently New mind map immediately discards the current map.
+- [ ] **Keep connections visually attached:** replace center-to-center connector endpoints with node-edge anchors and test behavior after drag/resize.
+
 - [x] **UI accessibility baseline:** expose nodes as accessible buttons with names and keyboard-operation help; retain visible focus styling.
 - [ ] **Domain model:** move node identity, hierarchy, titles, and editing rules into JavaFX-independent types.
 - [ ] **Tests:** add unit tests for domain invariants and editing operations, runnable without starting the JavaFX toolkit.
